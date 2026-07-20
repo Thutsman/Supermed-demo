@@ -1,5 +1,6 @@
 import { createDefaultAppState, DEMO_DATA_VERSION, generateDemoData } from '@/data/generate-demo-data'
 import type { AppPreferences, AppState, BranchId, DemoData, UserRole } from '@/domain/types'
+import { isToday } from '@/lib/format'
 
 const STORAGE_KEY = 'supermed-command-centre-v1'
 
@@ -40,7 +41,7 @@ export function loadAppState(): AppState {
       return migrated
     }
     const next: AppState = {
-      ...parsed,
+      data: isToday(parsed.data.generatedAt) ? parsed.data : generateDemoData(),
       preferences: normalizePreferences(parsed.preferences),
     }
     saveAppState(next)

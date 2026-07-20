@@ -1,7 +1,7 @@
 import { BRANCHES, type Alert, type AppState, type Batch, type Branch, type Customer, type DemoData, type Employee, type Medicine, type MedicineCategory, type PurchaseOrder, type StockAdjustment, type StockTransfer, type Supplier, type SupplierInvoice, type Transaction } from '@/domain/types'
 import { addDays, createSeededRandom, pick, randomFloat, randomInt, toIso, uniqueId } from '@/lib/random'
 
-const DEMO_VERSION = 1
+const DEMO_VERSION = 2
 const SEED = 20260719
 
 const MEDICINE_NAMES = [
@@ -140,8 +140,8 @@ function buildCustomers(branches: Branch[], random: () => number): Customer[] {
   })
 }
 
-function buildBatches(medicines: Medicine[], branches: Branch[], suppliers: Supplier[], random: () => number): Batch[] {
-  const now = new Date('2026-07-19T08:00:00.000Z')
+function buildBatches(medicines: Medicine[], branches: Branch[], suppliers: Supplier[], random: () => number, anchor: Date): Batch[] {
+  const now = anchor
   const batches: Batch[] = []
   let counter = 1
 
@@ -174,8 +174,9 @@ function buildTransactions(
   customers: Customer[],
   employees: Employee[],
   random: () => number,
+  anchor: Date,
 ): Transaction[] {
-  const now = new Date('2026-07-19T18:30:00.000Z')
+  const now = anchor
   const transactions: Transaction[] = []
 
   for (let index = 0; index < 2000; index += 1) {
@@ -226,12 +227,12 @@ function buildTransactions(
   return transactions.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
 }
 
-function buildTransfers(medicines: Medicine[], branches: Branch[], random: () => number): StockTransfer[] {
+function buildTransfers(medicines: Medicine[], branches: Branch[], random: () => number, anchor: Date): StockTransfer[] {
   const statuses = ['requested', 'pending', 'delivered'] as const
   return Array.from({ length: 24 }, (_, index) => {
     const from = branches[index % branches.length]!
     const to = branches[(index + 1) % branches.length]!
-    const requestedAt = addDays(new Date('2026-07-19T08:00:00.000Z'), -randomInt(random, 0, 14))
+    const requestedAt = addDays(anchor, -randomInt(random, 0, 14))
     return {
       id: uniqueId('trf', index + 1),
       fromBranchId: from.id,
@@ -246,11 +247,11 @@ function buildTransfers(medicines: Medicine[], branches: Branch[], random: () =>
   })
 }
 
-function buildPurchaseOrders(medicines: Medicine[], branches: Branch[], suppliers: Supplier[], random: () => number): PurchaseOrder[] {
+function buildPurchaseOrders(medicines: Medicine[], branches: Branch[], suppliers: Supplier[], random: () => number, anchor: Date): PurchaseOrder[] {
   const statuses = ['ordered', 'in_transit', 'received', 'delayed'] as const
   return Array.from({ length: 40 }, (_, index) => {
     const medicine = medicines[index % medicines.length]!
-    const orderedAt = addDays(new Date('2026-07-19T08:00:00.000Z'), -randomInt(random, 1, 20))
+    const orderedAt = addDays(anchor, -randomInt(random, 1, 20))
     const expected = addDays(orderedAt, randomInt(random, 2, 10))
     return {
       id: uniqueId('po', index + 1),
@@ -266,7 +267,7 @@ function buildPurchaseOrders(medicines: Medicine[], branches: Branch[], supplier
   })
 }
 
-function buildAdjustments(medicines: Medicine[], branches: Branch[], random: () => number): StockAdjustment[] {
+function buildAdjustments(medicines: Medicine[], branches: Branch[], random: () => number, anchor: Date): StockAdjustment[] {
   const reasons = ['damaged', 'return', 'correction', 'expired'] as const
   return Array.from({ length: 18 }, (_, index) => ({
     id: uniqueId('adj', index + 1),
@@ -275,11 +276,17 @@ function buildAdjustments(medicines: Medicine[], branches: Branch[], random: () 
     quantityChange: -randomInt(random, 1, 12),
     reason: pick(random, reasons),
     notes: 'Recorded stock adjustment',
-    createdAt: addDays(new Date('2026-07-19T08:00:00.000Z'), -randomInt(random, 0, 30)).toISOString(),
+    createdAt: addDays(anchor, -randomInt(random, 0, 30)).toISOString(),
   }))
 }
 
-function buildAlerts(medicines: Medicine[], branches: Branch[], batches: Batch[]): Alert[] {
+function atTime(anchor: Date, hours: number, minutes: number): Date {
+  const result = new Date(anchor)
+  result.setHours(hours, minutes, 0, 0)
+  return result
+}
+
+function buildAlerts(medicines: Medicine[], branches: Branch[], batches: Batch[], anchor: Date): Alert[] {
   const lowStockMedicines = medicines.filter((medicine) => {
     const total = batches.filter((batch) => batch.medicineId === medicine.id).reduce((sum, batch) => sum + batch.quantity, 0)
     return total <= medicine.reorderLevel
@@ -298,7 +305,7 @@ function buildAlerts(medicines: Medicine[], branches: Branch[], batches: Batch[]
       message: 'Immediate reorder required to avoid lost sales.',
       branchId: 'main-street',
       medicineId: lowStockMedicines[0]?.id,
-      createdAt: new Date('2026-07-19T07:45:00.000Z').toISOString(),
+      createdAt: atTime(anchor, 7, 45).toISOString(),
       read: false,
     },
     {
@@ -306,7 +313,7 @@ function buildAlerts(medicines: Medicine[], branches: Branch[], batches: Batch[]
       severity: 'warning',
       title: `${Math.min(expiringSoon.length, 12)} medicines expire this month`,
       message: 'Review expiry report and initiate markdown or returns.',
-      createdAt: new Date('2026-07-19T07:30:00.000Z').toISOString(),
+      createdAt: atTime(anchor, 7, 30).toISOString(),
       read: false,
     },
     {
@@ -315,7 +322,7 @@ function buildAlerts(medicines: Medicine[], branches: Branch[], batches: Batch[]
       title: 'Hillside exceeded target',
       message: 'Branch surpassed daily sales target by 8%.',
       branchId: 'hillside',
-      createdAt: new Date('2026-07-19T06:50:00.000Z').toISOString(),
+      createdAt: atTime(anchor, 6, 50).toISOString(),
       read: false,
     },
     {
@@ -324,7 +331,7 @@ function buildAlerts(medicines: Medicine[], branches: Branch[], batches: Batch[]
       title: 'Supplier order received',
       message: 'MedSupply Zimbabwe delivery posted to Main Street inventory.',
       branchId: 'main-street',
-      createdAt: new Date('2026-07-19T06:15:00.000Z').toISOString(),
+      createdAt: atTime(anchor, 6, 15).toISOString(),
       read: true,
     },
   ]
@@ -337,7 +344,7 @@ function buildAlerts(medicines: Medicine[], branches: Branch[], batches: Batch[]
       message: 'Stock below reorder threshold.',
       medicineId: medicine.id,
       branchId: branches[index % branches.length]!.id,
-      createdAt: addDays(new Date('2026-07-19T08:00:00.000Z'), -index).toISOString(),
+      createdAt: addDays(anchor, -index).toISOString(),
       read: index % 2 === 0,
     })
   })
@@ -345,7 +352,7 @@ function buildAlerts(medicines: Medicine[], branches: Branch[], batches: Batch[]
   return alerts
 }
 
-function buildInvoices(medicines: Medicine[], suppliers: Supplier[], random: () => number): SupplierInvoice[] {
+function buildInvoices(medicines: Medicine[], suppliers: Supplier[], random: () => number, anchor: Date): SupplierInvoice[] {
   return Array.from({ length: 8 }, (_, index) => {
     const supplier = suppliers[index % suppliers.length]!
     const lines = Array.from({ length: randomInt(random, 2, 5) }, (_, lineIndex) => {
@@ -356,7 +363,7 @@ function buildInvoices(medicines: Medicine[], suppliers: Supplier[], random: () 
         batchNumber: `INV-BN-${index + 1}${lineIndex + 1}`,
         quantity: randomInt(random, 10, 80),
         unitCost: medicine.costPrice,
-        expiryDate: addDays(new Date('2026-07-19T08:00:00.000Z'), randomInt(random, 120, 420)).toISOString(),
+        expiryDate: addDays(anchor, randomInt(random, 120, 420)).toISOString(),
         confidence: randomFloat(random, 0.82, 0.99),
       }
     })
@@ -366,7 +373,7 @@ function buildInvoices(medicines: Medicine[], suppliers: Supplier[], random: () 
       id: uniqueId('inv', index + 1),
       supplierId: supplier.id,
       invoiceNumber: `SUP-${20260700 + index}`,
-      invoiceDate: addDays(new Date('2026-07-19T08:00:00.000Z'), -randomInt(random, 1, 45)).toISOString(),
+      invoiceDate: addDays(anchor, -randomInt(random, 1, 45)).toISOString(),
       totalAmount: Number((subtotal + vatAmount).toFixed(2)),
       vatAmount,
       status: index === 1 ? 'duplicate' : index < 3 ? 'posted' : 'pending',
@@ -376,23 +383,24 @@ function buildInvoices(medicines: Medicine[], suppliers: Supplier[], random: () 
 }
 
 export function generateDemoData(): DemoData {
+  const anchor = new Date()
   const random = createSeededRandom(SEED)
   const branches = buildBranches()
   const employees = buildEmployees(branches, random)
   const suppliers = buildSuppliers(random)
   const medicines = buildMedicines(random)
   const customers = buildCustomers(branches, random)
-  const batches = buildBatches(medicines, branches, suppliers, random)
-  const transactions = buildTransactions(medicines, branches, customers, employees, random)
-  const transfers = buildTransfers(medicines, branches, random)
-  const purchaseOrders = buildPurchaseOrders(medicines, branches, suppliers, random)
-  const adjustments = buildAdjustments(medicines, branches, random)
-  const alerts = buildAlerts(medicines, branches, batches)
-  const invoices = buildInvoices(medicines, suppliers, random)
+  const batches = buildBatches(medicines, branches, suppliers, random, anchor)
+  const transactions = buildTransactions(medicines, branches, customers, employees, random, anchor)
+  const transfers = buildTransfers(medicines, branches, random, anchor)
+  const purchaseOrders = buildPurchaseOrders(medicines, branches, suppliers, random, anchor)
+  const adjustments = buildAdjustments(medicines, branches, random, anchor)
+  const alerts = buildAlerts(medicines, branches, batches, anchor)
+  const invoices = buildInvoices(medicines, suppliers, random, anchor)
 
   return {
     version: DEMO_VERSION,
-    generatedAt: new Date('2026-07-19T08:00:00.000Z').toISOString(),
+    generatedAt: anchor.toISOString(),
     branches,
     employees,
     suppliers,
